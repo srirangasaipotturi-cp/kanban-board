@@ -1,0 +1,51 @@
+[
+  {
+    "id": "task-1",
+    "title": "Complete project documentation",
+    "priority": "high",
+    "dueDate": "2026-12-10",
+    "status": "todo"
+  },
+  {
+    "id": "task-2",
+    "title": "Design homepage layout",
+    "priority": "medium",
+    "dueDate": "2026-12-12",
+    "status": "todo"
+  },
+  {
+    "id": "task-3",
+    "title": "Research competitors",
+    "priority": "low",
+    "dueDate": "2026-12-15",
+    "status": "todo"
+  },
+  {
+    "id": "task-4",
+    "title": "Build navigation bar",
+    "priority": "high",
+    "dueDate": "2026-12-08",
+    "status": "in-progress"
+  },
+  {
+    "id": "task-5",
+    "title": "Create responsive components",
+    "priority": "medium",
+    "dueDate": "2026-12-14",
+    "status": "in-progress"
+  },
+  {
+    "id": "task-6",
+    "title": "Set up project repository",
+    "priority": "low",
+    "dueDate": "2026-12-03",
+    "status": "done"
+  },
+  {
+    "id": "task-64b1d380",
+    "title": "complete project",
+    "priority": "medium",
+    "dueDate": "2026-12-01",
+    "status": "todo"
+  }
+]
