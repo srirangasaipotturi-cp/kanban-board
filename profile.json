@@ -1,0 +1,8 @@
+{
+  "name": "Alex Morgan",
+  "role": "Frontend Developer",
+  "email": "alex.morgan@taskflow.local",
+  "bio": "Building clean, responsive interfaces and shipping tasks on schedule.",
+  "avatarColor": "#2563eb",
+  "defaultPriority": "medium"
+}

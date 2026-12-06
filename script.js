@@ -1,10 +1,20 @@
 /* =========================================
-   TaskFlow – Kanban Board Frontend Logic
-   Connects to /api/tasks backend with localStorage fallback
+   TaskFlow – Kanban Board, Dashboard & Profile Logic
+   Connects to /api/tasks and /api/profile with localStorage fallback
    ========================================= */
 
 const STATUSES = ["todo", "in-progress", "done"];
 const STORAGE_KEY = "taskflow_kanban_tasks_v1";
+const PROFILE_STORAGE_KEY = "taskflow_kanban_profile_v1";
+
+const AVATAR_COLOR_CLASSES = {
+  "#2563eb": "avatar-blue",
+  "#7c3aed": "avatar-violet",
+  "#059669": "avatar-emerald",
+  "#dc2626": "avatar-red",
+  "#ea580c": "avatar-orange",
+  "#0f172a": "avatar-slate",
+};
 
 const DEFAULT_TASKS = [
   {
@@ -51,8 +61,19 @@ const DEFAULT_TASKS = [
   },
 ];
 
+const DEFAULT_PROFILE = {
+  name: "Alex Morgan",
+  role: "Frontend Developer",
+  email: "alex.morgan@taskflow.local",
+  bio: "Building clean, responsive interfaces and shipping tasks on schedule.",
+  avatarColor: "#2563eb",
+  defaultPriority: "medium",
+};
+
 const state = {
   tasks: [],
+  profile: { ...DEFAULT_PROFILE },
+  activeView: "board",
   filterPriority: "all",
   searchQuery: "",
   backendOnline: false,
@@ -60,11 +81,19 @@ const state = {
 };
 
 const dom = {
+  navTabs: document.querySelectorAll(".nav-tab"),
+  switchViewButtons: document.querySelectorAll("[data-switch-view]"),
+  headerProfileBtn: document.getElementById("header-profile-btn"),
+  views: {
+    board: document.getElementById("view-board"),
+    dashboard: document.getElementById("view-dashboard"),
+    profile: document.getElementById("view-profile"),
+  },
   form: document.getElementById("add-task-form"),
   titleInput: document.getElementById("task-title"),
   prioritySelect: document.getElementById("task-priority"),
   dueDateInput: document.getElementById("task-due-date"),
-  submitButton: document.querySelector(".btn-add-task"),
+  submitButton: document.querySelector("#add-task-form .btn-add-task"),
   searchInput: document.getElementById("search-tasks"),
   filterPills: document.querySelectorAll(".filter-pill"),
   columns: document.querySelectorAll(".kanban-column"),
@@ -73,6 +102,34 @@ const dom = {
   progressFill: document.getElementById("progress-fill"),
   progressBarWrap: document.getElementById("progress-bar-wrap"),
   toastRegion: document.getElementById("toast-region"),
+  // Dashboard elements
+  kpiTotal: document.getElementById("kpi-total"),
+  kpiProgress: document.getElementById("kpi-progress"),
+  kpiDone: document.getElementById("kpi-done"),
+  kpiRateNote: document.getElementById("kpi-rate-note"),
+  kpiHigh: document.getElementById("kpi-high"),
+  statusBreakdown: document.getElementById("status-breakdown"),
+  priorityBreakdown: document.getElementById("priority-breakdown"),
+  upcomingList: document.getElementById("upcoming-list"),
+  // Profile elements
+  headerAvatar: document.getElementById("header-avatar"),
+  headerProfileName: document.getElementById("header-profile-name"),
+  profileAvatarLarge: document.getElementById("profile-avatar-large"),
+  profileCardName: document.getElementById("profile-card-name"),
+  profileCardRole: document.getElementById("profile-card-role"),
+  profileCardEmail: document.getElementById("profile-card-email"),
+  profileCardBio: document.getElementById("profile-card-bio"),
+  profileStatTotal: document.getElementById("profile-stat-total"),
+  profileStatActive: document.getElementById("profile-stat-active"),
+  profileStatDone: document.getElementById("profile-stat-done"),
+  profileForm: document.getElementById("profile-form"),
+  profileNameInput: document.getElementById("profile-name"),
+  profileRoleInput: document.getElementById("profile-role"),
+  profileEmailInput: document.getElementById("profile-email"),
+  profileDefaultPriority: document.getElementById("profile-default-priority"),
+  profileBioInput: document.getElementById("profile-bio"),
+  colorSwatches: document.querySelectorAll(".color-swatch"),
+  saveProfileBtn: document.getElementById("save-profile-btn"),
 };
 
 function formatDate(dateString) {
@@ -88,6 +145,16 @@ function formatDate(dateString) {
 
 function capitalize(word) {
   return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+function getInitials(name) {
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "TF";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
 function showToast(message, isError = false) {
@@ -118,25 +185,22 @@ function setSyncStatus(isOnline) {
   }
 }
 
-function saveLocalTasks() {
+function saveLocalJSON(key, value) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.tasks));
+    localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Ignore storage quota errors in restricted environments
+    // Ignore storage quota errors
   }
 }
 
-function loadLocalTasks() {
+function loadLocalJSON(key, fallbackValue) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    }
+    const raw = localStorage.getItem(key);
+    if (raw) return JSON.parse(raw);
   } catch {
     // Ignore parse errors
   }
-  return structuredClone(DEFAULT_TASKS);
+  return structuredClone(fallbackValue);
 }
 
 async function apiRequest(url, options = {}) {
@@ -151,17 +215,63 @@ async function apiRequest(url, options = {}) {
   return data;
 }
 
-async function loadTasks() {
+function switchView(viewName) {
+  if (!dom.views[viewName]) return;
+  state.activeView = viewName;
+
+  Object.entries(dom.views).forEach(([key, section]) => {
+    const isMatch = key === viewName;
+    section.hidden = !isMatch;
+    section.classList.toggle("is-active", isMatch);
+  });
+
+  dom.navTabs.forEach((tab) => {
+    const isMatch = tab.dataset.view === viewName;
+    tab.classList.toggle("is-active", isMatch);
+    if (isMatch) {
+      tab.setAttribute("aria-current", "page");
+    } else {
+      tab.removeAttribute("aria-current");
+    }
+  });
+
+  if (dom.form) {
+    dom.form.hidden = viewName !== "board";
+  }
+
+  if (viewName === "dashboard") {
+    renderDashboard();
+  } else if (viewName === "profile") {
+    renderProfile();
+  }
+}
+
+async function loadInitialData() {
   try {
-    const data = await apiRequest("/api/tasks");
-    state.tasks = Array.isArray(data.tasks) ? data.tasks : [];
+    const [tasksRes, profileRes] = await Promise.all([
+      apiRequest("/api/tasks"),
+      apiRequest("/api/profile"),
+    ]);
+    state.tasks = Array.isArray(tasksRes.tasks) ? tasksRes.tasks : [];
+    state.profile = { ...DEFAULT_PROFILE, ...(profileRes.profile || {}) };
     setSyncStatus(true);
-    saveLocalTasks();
+    saveLocalJSON(STORAGE_KEY, state.tasks);
+    saveLocalJSON(PROFILE_STORAGE_KEY, state.profile);
   } catch {
-    state.tasks = loadLocalTasks();
+    const localTasks = loadLocalJSON(STORAGE_KEY, DEFAULT_TASKS);
+    const localProfile = loadLocalJSON(PROFILE_STORAGE_KEY, DEFAULT_PROFILE);
+    state.tasks = Array.isArray(localTasks) ? localTasks : structuredClone(DEFAULT_TASKS);
+    state.profile = { ...DEFAULT_PROFILE, ...(localProfile || {}) };
     setSyncStatus(false);
   }
+
+  renderAll();
+}
+
+function renderAll() {
   renderBoard();
+  renderDashboard();
+  renderProfile();
 }
 
 function getFilteredTasks() {
@@ -197,7 +307,6 @@ function createCardElement(task) {
   card.dataset.id = task.id;
   card.draggable = true;
 
-  // Card Top Row: Priority Badge + Quick Actions
   const topRow = document.createElement("div");
   topRow.className = "task-card-top";
 
@@ -246,12 +355,10 @@ function createCardElement(task) {
 
   topRow.append(badge, actions);
 
-  // Task Title
   const titleEl = document.createElement("h3");
   titleEl.className = "task-title";
   titleEl.textContent = task.title;
 
-  // Task Meta Footer: Due Date
   const metaEl = document.createElement("div");
   metaEl.className = "task-meta";
 
@@ -265,7 +372,6 @@ function createCardElement(task) {
 
   card.append(topRow, titleEl, metaEl);
 
-  // Drag-and-drop listeners
   card.addEventListener("dragstart", (event) => {
     state.draggedTaskId = task.id;
     card.classList.add("is-dragging");
@@ -323,6 +429,227 @@ function renderBoard() {
   updateProgressSummary();
 }
 
+function renderBreakdown(container, items, total) {
+  if (!container) return;
+  container.innerHTML = "";
+
+  items.forEach(({ label, count, barClass }) => {
+    const pct = total === 0 ? 0 : Math.round((count / total) * 100);
+
+    const row = document.createElement("div");
+    row.className = "breakdown-row";
+
+    const meta = document.createElement("div");
+    meta.className = "breakdown-meta";
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "breakdown-name";
+    nameEl.textContent = label;
+
+    const countEl = document.createElement("span");
+    countEl.className = "breakdown-count";
+    countEl.textContent = `${count} (${pct}%)`;
+
+    meta.append(nameEl, countEl);
+
+    const track = document.createElement("div");
+    track.className = "breakdown-track";
+
+    const bar = document.createElement("div");
+    bar.className = `breakdown-bar ${barClass}`;
+    bar.style.width = `${pct}%`;
+
+    track.appendChild(bar);
+    row.append(meta, track);
+    container.appendChild(row);
+  });
+}
+
+function renderDashboard() {
+  const total = state.tasks.length;
+  const todoCount = state.tasks.filter((t) => t.status === "todo").length;
+  const progressCount = state.tasks.filter((t) => t.status === "in-progress").length;
+  const doneCount = state.tasks.filter((t) => t.status === "done").length;
+  const highCount = state.tasks.filter((t) => t.priority === "high").length;
+  const mediumCount = state.tasks.filter((t) => t.priority === "medium").length;
+  const lowCount = state.tasks.filter((t) => t.priority === "low").length;
+  const rate = total === 0 ? 0 : Math.round((doneCount / total) * 100);
+
+  if (dom.kpiTotal) dom.kpiTotal.textContent = String(total);
+  if (dom.kpiProgress) dom.kpiProgress.textContent = String(progressCount);
+  if (dom.kpiDone) dom.kpiDone.textContent = String(doneCount);
+  if (dom.kpiRateNote) dom.kpiRateNote.textContent = `${rate}% completion rate`;
+  if (dom.kpiHigh) dom.kpiHigh.textContent = String(highCount);
+
+  renderBreakdown(
+    dom.statusBreakdown,
+    [
+      { label: "To Do", count: todoCount, barClass: "bar-todo" },
+      { label: "In Progress", count: progressCount, barClass: "bar-progress" },
+      { label: "Done", count: doneCount, barClass: "bar-done" },
+    ],
+    total
+  );
+
+  renderBreakdown(
+    dom.priorityBreakdown,
+    [
+      { label: "High Priority", count: highCount, barClass: "bar-high" },
+      { label: "Medium Priority", count: mediumCount, barClass: "bar-medium" },
+      { label: "Low Priority", count: lowCount, barClass: "bar-low" },
+    ],
+    total
+  );
+
+  if (dom.upcomingList) {
+    dom.upcomingList.innerHTML = "";
+    const sorted = [...state.tasks].sort((a, b) => {
+      if (!a.dueDate && !b.dueDate) return 0;
+      if (!a.dueDate) return 1;
+      if (!b.dueDate) return -1;
+      return a.dueDate.localeCompare(b.dueDate);
+    });
+
+    if (sorted.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty-column";
+      empty.textContent = "No tasks scheduled yet.";
+      dom.upcomingList.appendChild(empty);
+      return;
+    }
+
+    const statusLabels = {
+      todo: "To Do",
+      "in-progress": "In Progress",
+      done: "Done",
+    };
+
+    sorted.slice(0, 6).forEach((task) => {
+      const item = document.createElement("div");
+      item.className = "upcoming-item";
+
+      const left = document.createElement("div");
+      left.className = "upcoming-left";
+
+      const badge = document.createElement("span");
+      badge.className = `priority-badge priority-${task.priority}`;
+      badge.textContent = capitalize(task.priority);
+
+      const title = document.createElement("span");
+      title.className = "upcoming-title";
+      title.textContent = task.title;
+
+      left.append(badge, title);
+
+      const right = document.createElement("div");
+      right.className = "upcoming-right";
+
+      const statusChip = document.createElement("span");
+      statusChip.className = "status-chip";
+      statusChip.textContent = statusLabels[task.status] || task.status;
+
+      const date = document.createElement("span");
+      date.className = "task-date";
+      date.textContent = formatDate(task.dueDate);
+
+      right.append(statusChip, date);
+      item.append(left, right);
+      dom.upcomingList.appendChild(item);
+    });
+  }
+}
+
+function applyAvatarClass(element, colorHex) {
+  if (!element) return;
+  Object.values(AVATAR_COLOR_CLASSES).forEach((cls) => element.classList.remove(cls));
+  element.classList.add(AVATAR_COLOR_CLASSES[colorHex] || "avatar-blue");
+}
+
+function renderProfile() {
+  const { name, role, email, bio, avatarColor, defaultPriority } = state.profile;
+  const initials = getInitials(name);
+
+  if (dom.headerAvatar) {
+    dom.headerAvatar.textContent = initials;
+    applyAvatarClass(dom.headerAvatar, avatarColor);
+  }
+  if (dom.headerProfileName) {
+    dom.headerProfileName.textContent = name || "Profile";
+  }
+
+  if (dom.profileAvatarLarge) {
+    dom.profileAvatarLarge.textContent = initials;
+    applyAvatarClass(dom.profileAvatarLarge, avatarColor);
+  }
+  if (dom.profileCardName) dom.profileCardName.textContent = name || "Unnamed User";
+  if (dom.profileCardRole) dom.profileCardRole.textContent = role || "Team Member";
+  if (dom.profileCardEmail) dom.profileCardEmail.textContent = email || "";
+  if (dom.profileCardBio) dom.profileCardBio.textContent = bio || "";
+
+  if (dom.profileStatTotal) dom.profileStatTotal.textContent = String(state.tasks.length);
+  if (dom.profileStatActive) {
+    dom.profileStatActive.textContent = String(
+      state.tasks.filter((t) => t.status === "in-progress").length
+    );
+  }
+  if (dom.profileStatDone) {
+    dom.profileStatDone.textContent = String(
+      state.tasks.filter((t) => t.status === "done").length
+    );
+  }
+
+  if (dom.profileNameInput) dom.profileNameInput.value = name || "";
+  if (dom.profileRoleInput) dom.profileRoleInput.value = role || "";
+  if (dom.profileEmailInput) dom.profileEmailInput.value = email || "";
+  if (dom.profileBioInput) dom.profileBioInput.value = bio || "";
+  if (dom.profileDefaultPriority) {
+    dom.profileDefaultPriority.value = defaultPriority || "medium";
+  }
+  if (dom.prioritySelect) {
+    dom.prioritySelect.value = defaultPriority || "medium";
+  }
+
+  dom.colorSwatches.forEach((swatch) => {
+    swatch.classList.toggle("is-selected", swatch.dataset.color === avatarColor);
+  });
+}
+
+async function handleSaveProfile(event) {
+  event.preventDefault();
+  const name = dom.profileNameInput.value.trim();
+  if (!name) return;
+
+  const selectedSwatch = document.querySelector(".color-swatch.is-selected");
+  const updated = {
+    name,
+    role: dom.profileRoleInput.value.trim(),
+    email: dom.profileEmailInput.value.trim(),
+    bio: dom.profileBioInput.value.trim(),
+    defaultPriority: dom.profileDefaultPriority.value,
+    avatarColor: selectedSwatch ? selectedSwatch.dataset.color : state.profile.avatarColor,
+  };
+
+  dom.saveProfileBtn.disabled = true;
+  try {
+    if (state.backendOnline) {
+      const res = await apiRequest("/api/profile", {
+        method: "PUT",
+        body: JSON.stringify(updated),
+      });
+      state.profile = { ...DEFAULT_PROFILE, ...(res.profile || updated) };
+    } else {
+      state.profile = { ...DEFAULT_PROFILE, ...updated };
+    }
+    saveLocalJSON(PROFILE_STORAGE_KEY, state.profile);
+    renderProfile();
+    showToast("Profile & preferences saved");
+  } catch (error) {
+    showToast(error.message || "Could not save profile", true);
+  } finally {
+    dom.saveProfileBtn.disabled = false;
+  }
+}
+
 async function handleAddTask(event) {
   event.preventDefault();
   const title = dom.titleInput.value.trim();
@@ -354,10 +681,10 @@ async function handleAddTask(event) {
       });
     }
 
-    saveLocalTasks();
-    renderBoard();
+    saveLocalJSON(STORAGE_KEY, state.tasks);
+    renderAll();
     dom.form.reset();
-    dom.prioritySelect.value = "medium";
+    dom.prioritySelect.value = state.profile.defaultPriority || "medium";
     dom.titleInput.focus();
     showToast("Task added to To Do");
   } catch (error) {
@@ -373,7 +700,7 @@ async function moveTask(taskId, nextStatus) {
 
   const previousStatus = task.status;
   task.status = nextStatus;
-  renderBoard();
+  renderAll();
 
   try {
     if (state.backendOnline) {
@@ -382,7 +709,7 @@ async function moveTask(taskId, nextStatus) {
         body: JSON.stringify({ status: nextStatus }),
       });
     }
-    saveLocalTasks();
+    saveLocalJSON(STORAGE_KEY, state.tasks);
     const labelMap = {
       todo: "To Do",
       "in-progress": "In Progress",
@@ -391,7 +718,7 @@ async function moveTask(taskId, nextStatus) {
     showToast(`Moved to ${labelMap[nextStatus]}`);
   } catch (error) {
     task.status = previousStatus;
-    renderBoard();
+    renderAll();
     showToast(error.message || "Failed to update task", true);
   }
 }
@@ -401,7 +728,7 @@ async function deleteTask(taskId) {
   if (index === -1) return;
 
   const [removed] = state.tasks.splice(index, 1);
-  renderBoard();
+  renderAll();
 
   try {
     if (state.backendOnline) {
@@ -409,11 +736,11 @@ async function deleteTask(taskId) {
         method: "DELETE",
       });
     }
-    saveLocalTasks();
+    saveLocalJSON(STORAGE_KEY, state.tasks);
     showToast("Task deleted");
   } catch (error) {
     state.tasks.splice(index, 0, removed);
-    renderBoard();
+    renderAll();
     showToast(error.message || "Failed to delete task", true);
   }
 }
@@ -449,7 +776,36 @@ function setupColumnDropZones() {
   });
 }
 
-function setupToolbarListeners() {
+function setupListeners() {
+  dom.navTabs.forEach((tab) => {
+    tab.addEventListener("click", () => switchView(tab.dataset.view));
+  });
+
+  dom.switchViewButtons.forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.switchView));
+  });
+
+  if (dom.headerProfileBtn) {
+    dom.headerProfileBtn.addEventListener("click", () => switchView("profile"));
+  }
+
+  if (dom.form) {
+    dom.form.addEventListener("submit", handleAddTask);
+  }
+
+  if (dom.profileForm) {
+    dom.profileForm.addEventListener("submit", handleSaveProfile);
+  }
+
+  dom.colorSwatches.forEach((swatch) => {
+    swatch.addEventListener("click", () => {
+      dom.colorSwatches.forEach((s) => s.classList.remove("is-selected"));
+      swatch.classList.add("is-selected");
+      state.profile.avatarColor = swatch.dataset.color;
+      renderProfile();
+    });
+  });
+
   if (dom.searchInput) {
     dom.searchInput.addEventListener("input", (event) => {
       state.searchQuery = event.target.value;
@@ -468,12 +824,9 @@ function setupToolbarListeners() {
 }
 
 function init() {
-  if (dom.form) {
-    dom.form.addEventListener("submit", handleAddTask);
-  }
   setupColumnDropZones();
-  setupToolbarListeners();
-  loadTasks();
+  setupListeners();
+  loadInitialData();
 }
 
 document.addEventListener("DOMContentLoaded", init);

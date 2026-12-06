@@ -14,8 +14,19 @@ from urllib.parse import urlparse
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_FILE = BASE_DIR / "tasks.json"
+PROFILE_FILE = BASE_DIR / "profile.json"
 VALID_PRIORITIES = {"low", "medium", "high"}
 VALID_STATUSES = {"todo", "in-progress", "done"}
+VALID_AVATAR_COLORS = {"#2563eb", "#7c3aed", "#059669", "#dc2626", "#ea580c", "#0f172a"}
+
+DEFAULT_PROFILE = {
+    "name": "Alex Morgan",
+    "role": "Frontend Developer",
+    "email": "alex.morgan@taskflow.local",
+    "bio": "Building clean, responsive interfaces and shipping tasks on schedule.",
+    "avatarColor": "#2563eb",
+    "defaultPriority": "medium",
+}
 
 DEFAULT_TASKS = [
     {
@@ -66,26 +77,52 @@ _DATA_LOCK = threading.Lock()
 
 
 def ensure_data_file() -> None:
-    """Create tasks.json with initial sample tasks if it does not exist."""
+    """Create tasks.json and profile.json with defaults if they do not exist."""
     if not DATA_FILE.exists():
         DATA_FILE.write_text(json.dumps(DEFAULT_TASKS, indent=2), encoding="utf-8")
+    if not PROFILE_FILE.exists():
+        PROFILE_FILE.write_text(json.dumps(DEFAULT_PROFILE, indent=2), encoding="utf-8")
+
+
+def _read_json_file(path: Path, default_value: Any) -> Any:
+    """Read JSON safely from disk under lock."""
+    with _DATA_LOCK:
+        ensure_data_file()
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return default_value
+
+
+def _write_json_file(path: Path, payload: Any) -> None:
+    """Write JSON safely to disk under lock."""
+    with _DATA_LOCK:
+        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
 def read_tasks() -> list[dict[str, Any]]:
     """Read all tasks safely from tasks.json."""
-    with _DATA_LOCK:
-        ensure_data_file()
-        try:
-            data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
-            return data if isinstance(data, list) else []
-        except json.JSONDecodeError:
-            return []
+    data = _read_json_file(DATA_FILE, [])
+    return data if isinstance(data, list) else []
 
 
 def write_tasks(tasks: list[dict[str, Any]]) -> None:
     """Persist tasks safely to tasks.json."""
-    with _DATA_LOCK:
-        DATA_FILE.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
+    _write_json_file(DATA_FILE, tasks)
+
+
+def read_profile() -> dict[str, Any]:
+    """Read user profile safely from profile.json."""
+    data = _read_json_file(PROFILE_FILE, {})
+    merged = dict(DEFAULT_PROFILE)
+    if isinstance(data, dict):
+        merged.update(data)
+    return merged
+
+
+def write_profile(profile: dict[str, Any]) -> None:
+    """Persist user profile safely to profile.json."""
+    _write_json_file(PROFILE_FILE, profile)
 
 
 class DualStackServer(ThreadingHTTPServer):
@@ -139,7 +176,10 @@ class KanbanHandler(SimpleHTTPRequestHandler):
         if path == "/api/tasks":
             self._send_json(HTTPStatus.OK, {"tasks": read_tasks()})
             return
-        if path == "/tasks.json":
+        if path == "/api/profile":
+            self._send_json(HTTPStatus.OK, {"profile": read_profile()})
+            return
+        if path in {"/tasks.json", "/profile.json"}:
             self._send_json(HTTPStatus.FORBIDDEN, {"error": "Direct access disabled"})
             return
         super().do_GET()
@@ -186,8 +226,52 @@ class KanbanHandler(SimpleHTTPRequestHandler):
         write_tasks(tasks)
         self._send_json(HTTPStatus.CREATED, {"task": new_task})
 
+    def _handle_profile_update(self) -> None:
+        payload = self._read_json_body()
+        if payload is None:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid JSON body"})
+            return
+
+        profile = read_profile()
+        if "name" in payload:
+            name = str(payload["name"]).strip()
+            if not name or len(name) > 80:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": "Name is required (1-80 characters)."},
+                )
+                return
+            profile["name"] = name
+        if "role" in payload:
+            profile["role"] = str(payload["role"]).strip()[:80]
+        if "email" in payload:
+            profile["email"] = str(payload["email"]).strip()[:120]
+        if "bio" in payload:
+            profile["bio"] = str(payload["bio"]).strip()[:300]
+        if "avatarColor" in payload:
+            color = str(payload["avatarColor"]).strip().lower()
+            if color in VALID_AVATAR_COLORS:
+                profile["avatarColor"] = color
+        if "defaultPriority" in payload:
+            prio = str(payload["defaultPriority"]).strip().lower()
+            if prio in VALID_PRIORITIES:
+                profile["defaultPriority"] = prio
+
+        write_profile(profile)
+        self._send_json(HTTPStatus.OK, {"profile": profile})
+
+    def do_PUT(self) -> None:
+        path = urlparse(self.path).path
+        if path == "/api/profile":
+            self._handle_profile_update()
+            return
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found"})
+
     def do_PATCH(self) -> None:
         path = urlparse(self.path).path
+        if path == "/api/profile":
+            self._handle_profile_update()
+            return
         if not path.startswith("/api/tasks/"):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found"})
             return
