@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TaskFlow – Kanban Board</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Header Section -->
+  <header class="app-header">
+    <div class="header-container">
+      <div class="brand">
+        <h1 class="app-title">TaskFlow – Kanban Board</h1>
+        <p class="app-subtitle">Organize your work. Track your progress.</p>
+      </div>
+
+      <!-- Visual-only Add Task Form -->
+      <form class="add-task-form" action="#" method="post" aria-label="Add a new task">
+        <div class="form-group form-group-title">
+          <label for="task-title" class="form-label">Task Title</label>
+          <input
+            type="text"
+            id="task-title"
+            name="taskTitle"
+            class="form-input"
+            placeholder="Enter a new task..."
+            required
+          />
+        </div>
+
+        <div class="form-group form-group-priority">
+          <label for="task-priority" class="form-label">Priority</label>
+          <select id="task-priority" name="taskPriority" class="form-select">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High</option>
+          </select>
+        </div>
+
+        <button type="submit" class="btn-add-task">Add Task</button>
+      </form>
+    </div>
+  </header>
+
+  <!-- Main Kanban Board -->
+  <main class="board-container">
+    <section class="kanban-board" aria-label="Kanban task board">
+      <!-- Column 1: To Do -->
+      <section class="kanban-column column-todo" aria-labelledby="todo-heading">
+        <header class="column-header">
+          <h2 id="todo-heading" class="column-title">To Do</h2>
+          <span class="task-count" aria-label="3 tasks">3</span>
+        </header>
+
+        <div class="task-list">
+          <article class="task-card">
+            <h3 class="task-title">Complete project documentation</h3>
+            <div class="task-meta">
+              <span class="priority-badge priority-high">High</span>
+              <time class="task-date" datetime="2026-12-10">Dec 10, 2026</time>
+            </div>
+          </article>
+
+          <article class="task-card">
+            <h3 class="task-title">Design homepage layout</h3>
+            <div class="task-meta">
+              <span class="priority-badge priority-medium">Medium</span>
+              <time class="task-date" datetime="2026-12-12">Dec 12, 2026</time>
+            </div>
+          </article>
+
+          <article class="task-card">
+            <h3 class="task-title">Research competitors</h3>
+            <div class="task-meta">
+              <span class="priority-badge priority-low">Low</span>
+              <time class="task-date" datetime="2026-12-15">Dec 15, 2026</time>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Column 2: In Progress -->
+      <section class="kanban-column column-in-progress" aria-labelledby="in-progress-heading">
+        <header class="column-header">
+          <h2 id="in-progress-heading" class="column-title">In Progress</h2>
+          <span class="task-count" aria-label="2 tasks">2</span>
+        </header>
+
+        <div class="task-list">
+          <article class="task-card">
+            <h3 class="task-title">Build navigation bar</h3>
+            <div class="task-meta">
+              <span class="priority-badge priority-high">High</span>
+              <time class="task-date" datetime="2026-12-08">Dec 08, 2026</time>
+            </div>
+          </article>
+
+          <article class="task-card">
+            <h3 class="task-title">Create responsive components</h3>
+            <div class="task-meta">
+              <span class="priority-badge priority-medium">Medium</span>
+              <time class="task-date" datetime="2026-12-14">Dec 14, 2026</time>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Column 3: Done -->
+      <section class="kanban-column column-done" aria-labelledby="done-heading">
+        <header class="column-header">
+          <h2 id="done-heading" class="column-title">Done</h2>
+          <span class="task-count" aria-label="1 task">1</span>
+        </header>
+
+        <div class="task-list">
+          <article class="task-card">
+            <h3 class="task-title">Set up project repository</h3>
+            <div class="task-meta">
+              <span class="priority-badge priority-low">Low</span>
+              <time class="task-date" datetime="2026-12-03">Dec 03, 2026</time>
+            </div>
+          </article>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="script.js" defer></script>
+</body>
+</html>
